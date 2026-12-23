@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>星云捏捏</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;touch-action:none;user-select:none}html,body{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;background:#11131e;color:#e9eaf5;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}canvas{position:absolute;inset:0;width:100%;height:100%}#hud{position:absolute;top:calc(env(safe-area-inset-top) + 14px);left:16px;right:16px;display:flex;gap:8px;align-items:center;pointer-events:none}.glass,button,article{background:linear-gradient(145deg,rgba(91,91,120,.36),rgba(29,29,48,.56));border:1px solid rgba(219,218,255,.22);box-shadow:inset 0 1px 0 #ffffff18,0 8px 26px #08081030;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}.stat{border-radius:20px;padding:9px 14px;flex:1;min-width:0}.label{font-size:10px;letter-spacing:1px;color:#b9b8d0}.num{font-weight:650;font-size:clamp(20px,6vw,32px);letter-spacing:-1px}button{color:inherit;border-radius:18px;padding:14px;font:inherit;font-weight:600;cursor:pointer}button:active{transform:scale(.96)}#mute{pointer-events:auto;width:44px;height:44px;padding:0;border-radius:50%}#ghost{position:absolute;top:calc(env(safe-area-inset-top) + 94px);left:22px;right:22px;font-size:12px;color:#c1bed5;text-align:center;pointer-events:none}#meter{height:3px;background:#ffffff19;border-radius:6px;margin-top:8px;overflow:hidden}#fill{height:100%;background:linear-gradient(90deg,#7976a4,#c2bbf3,#f0d7ff);transform-origin:left}#message{position:absolute;top:22%;width:100%;text-align:center;font-size:clamp(20px,6vw,38px);font-weight:700;color:#e9d9ff;pointer-events:none;text-shadow:0 0 22px #ae8cff;opacity:0}#foot{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 22px);width:100%;text-align:center;color:#b8b5cf;font-size:12px;pointer-events:none}#overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 12px);background:#10111a99;overflow:auto;touch-action:pan-y}article{width:min(100%,420px);max-height:100%;overflow:auto;border-radius:30px;padding:22px;animation:rise .35s cubic-bezier(.2,1.4,.4,1)}article *{touch-action:pan-y}h1,h2,p{margin:0 0 12px}h1{font-size:48px;letter-spacing:-3px}p{color:#c7c5dc;font-size:14px;line-height:1.55}.actions{display:grid;gap:8px}.primary{background:linear-gradient(120deg,#8174ac,#a694cd,#786b9e);border-color:#c9b9ea77;padding:17px}.collection{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.chip{font-size:11px;border:1px solid #ffffff24;border-radius:12px;padding:7px;color:#ddd5f5}.locked{opacity:.4}#toast{position:absolute;bottom:15%;left:50%;transform:translateX(-50%);pointer-events:none;color:#f4e9ff;font-size:14px;white-space:nowrap}@keyframes rise{from{opacity:0;transform:scale(.88)}to{opacity:1;transform:scale(1)}}@media(max-height:500px){#ghost{top:80px}.stat{padding:4px 10px}}
+</style>
+<canvas id="scene"></canvas>
+<div id="hud"><div class="stat glass"><div class="label">分数</div><div id="score" class="num">0</div></div><div class="stat glass"><div class="label">连击</div><div id="combo" class="num">0 ×1</div></div><div class="stat glass"><div class="label">时间</div><div id="time" class="num">30</div></div><button id="mute" aria-label="切换声音">♫</button></div>
+<div id="ghost">纪录 0<div id="meter"><div id="fill"></div></div><span id="gap"></span></div>
+<div id="message"></div><div id="foot">拖动星云 · 连续拉伸</div><div id="toast"></div><div id="overlay"><article id="card"></article></div>
+<script>
+const $=id=>document.getElementById(id), c=$('scene'),g=c.getContext('2d');
+let W,H,D,cx,cy,R,frame=0,last=0,mode='play',score=0,combo=0,peak=0,remain=30,deadline=0,active=false,px=0,py=0,dx=0,dy=0,tx=0,ty=0,vx=0,vy=0,moveAt=0,hitAt=0,chainAt=0,rareMiss=0,round=0,frenzy=false,choice=false,continued=false,bank=0,earned=[],ach=[],mist=0,perfect=0,flash=0,msgUntil=0,particles=[],floaters=[],audioCtx,muted=false,revUntil=0,save={best:0,items:[],ach:[],rounds:0};
+try{Object.assign(save,JSON.parse(localStorage.getItem('nebula-v1')||'{}'))}catch{}
+const persist=()=>{try{localStorage.setItem('nebula-v1',JSON.stringify(save))}catch{}};
+const day=new Date().toLocaleDateString('sv-SE'), names=['月影凝胶','雾紫晶云','极光薄绸','银辉星核','金曜星云','限定 '+day];
+const target=Math.max(0,Math.min(100000000,Number(new URLSearchParams(location.search).get('score'))||0));
+const stars=Array.from({length:95},()=>[Math.random(),Math.random(),Math.random()]);
+function resize(){W=innerWidth;H=innerHeight;D=Math.min(devicePixelRatio||1,2);c.width=W*D;c.height=H*D;g.setTransform(D,0,0,D,0,0);cx=W/2;cy=H*.53;R=Math.min(W*.43,H*.30)}
+addEventListener('resize',resize);resize();
+function sound(kind='soft',n=0){if(muted)return;try{audioCtx=audioCtx||new AudioContext();if(audioCtx.state==='suspended')audioCtx.resume();let a=audioCtx,t=a.currentTime,osc=a.createOscillator(),env=a.createGain(),filter=a.createBiquadFilter();osc.type='sine';let f=(kind==='gold'?660:kind==='rare'?420:210)*Math.pow(2,Math.min(n,16)/24);osc.frequency.setValueAtTime(f,t);osc.frequency.exponentialRampToValueAtTime(f*.72,t+.13);env.gain.setValueAtTime(.0001,t);env.gain.exponentialRampToValueAtTime(.085,t+.012);env.gain.exponentialRampToValueAtTime(.0001,t+.22);filter.type='lowpass';filter.frequency.value=1800;osc.connect(filter);filter.connect(env);env.connect(a.destination);let delay=a.createDelay();delay.delayTime.value=.055;let wet=a.createGain();wet.gain.value=.16;env.connect(delay);delay.connect(wet);wet.connect(a.destination);osc.start(t);osc.stop(t+.24)}catch{}}
+$('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'∅':'♫'};
+function buzz(ms){try{navigator.vibrate?.(ms)}catch{}}
+function message(s){$('message').textContent=s;msgUntil=performance.now()+950}
+function burst(x,y,gold=false){for(let i=0;i< (gold?55:13);i++){let a=Math.random()*6.28,s=1+Math.random()*4;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,r:1+Math.random()*3,gold})}if(particles.length>180)particles.splice(0,particles.length-180)}
+function reward(x,y){
+ let now=performance.now();if(now-hitAt<105)return;hitAt=now;chainAt=now;
+ combo++;peak=Math.max(peak,combo);let was=frenzy;frenzy=combo>=12;if(frenzy&&!was){message('狂热 ×2');buzz(22)}
+ let p=Math.random(),gold=(round===1&&!earned.includes(4)&&combo>=5)||p<.005,rare=gold||p<Math.min(.65,.09+Math.max(0,rareMiss-5)*.045)||rareMiss>=17;
+ let id=gold?4:rare?[1,2,3,5][Math.floor(Math.random()*4)]:0;
+ if(rare){rareMiss=0;flash=gold?1:.35;message(gold?'传说星核':'稀有星云');buzz(gold?[35,35,65]:18)}else rareMiss++;
+ let crit=!rare&&Math.random()<.08,add=(gold?120:rare?45:10)*(crit?2:1)*(frenzy?2:1)*(bank?2:1);
+ score+=add;if(!earned.includes(id)){earned.push(id);if(!save.items.includes(id)){save.items.push(id);persist();$('toast').textContent='新款解锁 · '+names[id];setTimeout(()=>$('toast').textContent='',1400)}}
+ if(combo===6||combo===12||combo===30){let a='连击 '+combo;if(!save.ach.includes(a)){save.ach.push(a);ach.push(a);$('toast').textContent='成就 · '+a;setTimeout(()=>$('toast').textContent='',1400)}}
+ if(rare&&now-chainAt>900){} 
+ burst(x,y,gold);floaters.push({x,y,life:1,s:'+'+add+(crit?' 暴击':'')});if(floaters.length>20)floaters.shift();
+ sound(gold?'gold':rare?'rare':'soft',combo-1);
+ if(rare&&!gold&&now-(window.lastChain||0)>2500){window.lastChain=now;score+=30;burst(cx,cy);floaters.push({x:cx,y:cy,life:1,s:'+30 连锁'})}
+ update();
+}
+function update(){ $('score').textContent=score.toLocaleString();$('combo').textContent=combo+' ×'+(frenzy?2:1);$('time').textContent=Math.ceil(Math.max(0,remain));let best=Math.max(save.best,target);$('gap').textContent=score>=best&&best?'已追上纪录':'距纪录 '+Math.max(0,best-score);$('fill').style.transform='scaleX('+Math.min(1,score/Math.max(1,best))+')'}
+function point(e){px=e.clientX;py=e.clientY;tx=(px-cx)*.48;ty=(py-cy)*.34}
+c.onpointerdown=e=>{if(mode!=='play')return;c.setPointerCapture(e.pointerId);active=true;point(e);dx=tx;dy=ty;moveAt=performance.now();sound();burst(px,py);};
+c.onpointermove=e=>{if(!active||mode!=='play')return;let ox=px,oy=py;point(e);vx=(px-ox)*.18;vy=(py-oy)*.18;if(Math.hypot(px-ox,py-oy)>2){moveAt=performance.now();reward(px,py)}};
+function release(){active=false;tx=ty=0}c.onpointerup=release;c.onpointercancel=release;
+function start(){mode='play';$('overlay').style.display='none';score=combo=peak=rareMiss=mist=perfect=0;frenzy=choice=continued=false;bank=0;earned=[];ach=[];particles=[];floaters=[];remain=30;round=save.rounds+1;deadline=performance.now()+30000;chainAt=hitAt=0;release();update()}
+function panel(html){$('card').innerHTML=html;$('overlay').style.display='flex'}
+function decision(){mode='choice';release();panel('<h2>收下 '+score+' 分？</h2><p>见好就收结束本局，继续冲双倍则断连击清零。</p><div class="actions"><button class="primary" id="safe">见好就收</button><button id="risk">继续冲 ×2</button></div>');$('safe').onclick=()=>{settle()};$('risk').onclick=()=>{bank=1;resume()}}
+function resume(){mode='play';$('overlay').style.display='none';deadline=performance.now()+remain*1000}
+function end(){mode='revive';release();revUntil=performance.now()+3000;panel('<h2>时间到</h2><p>还有 3 秒可以续时。</p><div class="actions"><button class="primary" id="extra">加时 3 秒</button><button id="finish">查看结算</button></div>');$('extra').onclick=()=>{continued=true;remain=3;resume()};$('finish').onclick=settle}
+function settle(){mode='result';save.rounds++;let old=save.best,record=score>old;save.best=Math.max(old,score);persist();let title=score>=1500?'星云引力大师':score>=700?'银河塑形师':score>=250?'星尘揉揉师':'路过的星云团';let url=new URL(location.href);url.searchParams.set('score',score);let challenge='我在星云捏捏拿了 '+score+' 分，最高连击 '+peak+'。你能超过我吗？ '+url.href;
+panel('<div class="label">星云捏捏 · '+(record?'新纪录':'本局结算')+'</div><h1>'+score.toLocaleString()+'</h1><h2>'+title+'</h2><p>最高连击 '+peak+' · 图鉴 '+save.items.length+'/'+names.length+'<br>'+(record?'刷新纪录，提升 '+(score-old)+' 分':'距纪录 '+(old-score)+' 分')+'<br>今日限定 '+day+' · 新成就 '+(ach.join('、')||'暂无')+'</p><div class="collection">'+names.map((n,i)=>'<span class="chip '+(save.items.includes(i)?'':'locked')+'">'+(save.items.includes(i)?n:'◇ 未解锁')+'</span>').join('')+'</div><p>本局收集 '+earned.map(i=>names[i]).join('、')+'<br>我拿了 '+score+' 分，你的手能跟上吗？</p><div class="actions"><button class="primary" id="again">再来一局</button><button id="copy">复制挑战文案</button><button id="shot">截图分享提示</button></div>');$('again').onclick=start;$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(challenge);$('copy').textContent='已复制'}catch{$('copy').textContent='复制失败，请手动分享'}};$('shot').onclick=()=>{$('shot').textContent='请使用手机系统截图分享'};if(record){flash=1;burst(cx,cy,true);sound('gold')}}
+function orb(t){
+ let x=cx+dx*.25,y=cy+dy*.25+Math.sin(t*.0018)*4,rx=R*(1+Math.min(.23,Math.abs(dx)/900)),ry=R*.84*(1-Math.min(.22,Math.abs(dy)/900));
+ g.save();g.translate(x,y);g.scale(rx/R,ry/R);
+ function outline(){g.beginPath();for(let i=0;i<=120;i++){let a=i/120*Math.PI*2,r=R*(1+.045*Math.sin(3*a+t*.001)+.025*Math.cos(5*a-t*.0013)) ;let xx=Math.cos(a)*r,yy=Math.sin(a)*r;if(!i)g.moveTo(xx,yy);else g.lineTo(xx,yy)}g.closePath()}
+ outline();let grad=g.createRadialGradient(-R*.38,-R*.55,0,R*.12,R*.13,R*1.45);[[0,'#e7d8ff'],[.16,'#b5a3df'],[.38,'#796da7'],[.58,'#595581'],[.77,'#9794c4'],[.91,'#524b77'],[1,'#282640']].forEach(v=>grad.addColorStop(...v));g.fillStyle=grad;g.fill();
+ g.save();g.clip();
+ for(let j=0;j<7;j++){g.beginPath();for(let k=0;k<=40;k++){let u=k/40,xx=(u*2.5-1.25)*R,yy=R*((j-3)*.19+Math.sin(u*4+j*.65+t*.0005)*.24);if(!k)g.moveTo(xx,yy);else g.lineTo(xx,yy)}g.strokeStyle='rgba(213,193,255,'+(.035+j*.009)+')';g.lineWidth=R*.045;g.stroke()}
+ for(let i=0;i<55;i++){let a=i*2.399,r=R*Math.sqrt((i+.5)/55)*.9;g.fillStyle='rgba(239,224,255,'+(.12+.15*Math.sin(i+t*.001)**2)+')';g.beginPath();g.arc(Math.cos(a)*r,Math.sin(a)*r,1+(i%4)*.45,0,7);g.fill()}
+ let hi=g.createRadialGradient(-R*.38,-R*.53,0,-R*.38,-R*.53,R*.47);hi.addColorStop(0,'#ffffff75');hi.addColorStop(1,'#ffffff00');g.fillStyle=hi;g.fillRect(-R,-R,2*R,2*R);g.restore();g.restore()
+}
+function draw(t){let dt=Math.min(32,t-last||16);last=t;frame++;
+ dx+=(tx-dx)*.22;dy+=(ty-dy)*.22;if(!active){tx=(tx+vx)*.78;ty=(ty+vy)*.78;vx*=.7;vy*=.7}
+ if(mode==='play'){remain=Math.max(0,(deadline-t)/1000);if(active&&t-moveAt<180&&t-hitAt>Math.max(105,210-remain*2))reward(px,py);
+ if(combo&&t-chainAt>1000){combo=0;frenzy=false;if(bank===1){score=0;bank=0}update()}
+ if(!choice&&remain<=20){choice=true;decision()}else if(remain<=0){end()}else if(remain<=5&&Math.ceil(remain)!==window.beat){window.beat=Math.ceil(remain);sound('rare');}
+ update()}
+ if(mode==='revive'&&t>=revUntil)settle();
+ let bg=g.createLinearGradient(0,0,W,H);bg.addColorStop(0,'#29273b');bg.addColorStop(.48,'#161723');bg.addColorStop(1,'#252039');g.fillStyle=bg;g.fillRect(0,0,W,H);
+ for(let [a,b,s] of stars){g.fillStyle='rgba(203,194,232,'+(.08+s*.18)+')';g.beginPath();g.arc(a*W,(b*H+t*.003*(.3+s))%H,.5+s*1.2,0,7);g.fill()}
+ g.save();g.translate(cx,cy+R*.91);g.scale(1,.22);let sh=g.createRadialGradient(0,0,0,0,0,R*1.15);sh.addColorStop(0,'#05040dbb');sh.addColorStop(1,'#05040d00');g.fillStyle=sh;g.fillRect(-R*1.2,-R*1.2,R*2.4,R*2.4);g.restore();orb(t);
+ for(let p of particles){p.x+=p.vx;p.y+=p.vy;p.vx*=.96;p.vy*=.96;p.life-=dt/650;g.globalAlpha=Math.max(0,p.life);g.fillStyle=p.gold?'#f4d28a':'#d8c5ff';g.beginPath();g.arc(p.x,p.y,p.r*p.life>0?p.r*p.life:0,0,7);g.fill()}g.globalAlpha=1;particles=particles.filter(p=>p.life>0);
+ for(let f of floaters){f.life-=dt/850;f.y-=dt*.035;g.globalAlpha=Math.max(0,f.life);g.fillStyle='#f0e5ff';g.font='600 17px system-ui';g.fillText(f.s,f.x,f.y)}g.globalAlpha=1;floaters=floaters.filter(f=>f.life>0);
+ if(flash>0){g.fillStyle='rgba(233,202,255,'+flash*.22+')';g.fillRect(0,0,W,H);flash=Math.max(0,flash-dt/800)}
+ $('message').style.opacity=t<msgUntil?1:0;$('time').style.color=remain<=5?'#f3c4e7':'';$('time').style.transform=remain<=5?'scale(1.12)':'';
+ requestAnimationFrame(draw)}
+document.addEventListener('contextmenu',e=>e.preventDefault());document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
+start();requestAnimationFrame(draw);
+</script></html>
